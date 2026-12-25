@@ -1,0 +1,3 @@
+/* Sem JavaScript: a foto entra no lugar do 3D, e some o que só funciona com ele */
+.reserva { display: block; }
+body .projetos p, body .cabeca .setas { display: none; }

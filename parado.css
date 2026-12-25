@@ -1,0 +1,41 @@
+/* Para quem pede menos movimento, ou está sem JavaScript: a mesma página, inteira e parada */
+html { scroll-behavior: auto; }
+.abertura { height: auto; --tela: 100svh; }
+.abertura .preso { position: relative; height: auto; min-height: 0; padding-top: var(--tela); }
+#palco { height: var(--tela); }
+/* a foto do notebook, para quem não tem 3D: o aparelho fica no lugar do que seria desenhado */
+.reserva { --w: min(100vw, 170svh); --x: 72%; --y: .54; inset: auto; width: var(--w); height: auto; max-width: none; left: calc(var(--x) - .543 * var(--w)); top: calc(var(--tela) * var(--y) - .38 * var(--w)); }
+.intro { top: calc(var(--tela) * .5); }
+.lua { top: calc(var(--tela) * .48); }
+.gigante { display: none; }
+.linha { display: none; }
+@media (max-aspect-ratio: 1/1) {
+  .abertura { --tela: max(100svh, 760px); }
+  .intro { top: 108px; }
+  .lua { top: calc(var(--tela) * .72); }
+  .reserva { --w: min(188vw, 118svh); --x: 50%; --y: .735; }
+  .abertura .preso::after { display: none; }
+}
+.pecas { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 44px 36px; padding: 40px var(--margem) 72px; }
+.pecas li { position: static; translate: none; transform: none; opacity: 1; visibility: visible; width: auto; }
+.pecas h2 { font-size: 34px; }
+.obra, .obra .preso { height: auto; min-height: 100svh; }
+.so-viva { display: none; }
+.pilha { --abre: 1; }
+.placa, .botao, button { transition: none; }
+.camadas li, .camadas li:not(.ativo) { display: block; }
+.camadas span { display: block; }
+.apps button { transition: none; }
+@media (max-width: 760px) {
+  .obra .preso { grid-template-rows: auto auto; }
+  .cena { height: calc(84 * var(--u)); }
+}
+.acende i { opacity: 1; }
+.fichas li, .com-js .fichas li, .com-js .fichas li.ativa { display: block; grid-area: auto; opacity: 1; visibility: visible; transform: none; transition: none; }
+.teclado { display: none; }
+.servicos .largo { display: block; }
+.fichas { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 40px 36px; margin-top: 40px; min-height: 0; }
+.com-js .fichas { display: grid; }
+.bloco { transform: none; }
+html:not(.com-js) .app-ficha + .app-ficha { margin-top: 64px; }
+html:not(.com-js) .obra .preso { padding-block: 72px; }
