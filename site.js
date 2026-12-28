@@ -8,14 +8,17 @@ const suave = (v) => v * v * (3 - 2 * v);
 /* ---------- Os aplicativos abertos em camadas ---------- */
 const obra = $('.obra'), pilha = $('.pilha'), fichas = [...document.querySelectorAll('.app-ficha')], placas = [...document.querySelectorAll('.placa')].reverse();
 const secao = $('.abertura'), lona = $('#palco');
-let app = 0, quer = 0, dobra = 1, dobrando = false, aberto = 0; // app: o que está no celular; quer: o que foi pedido; dobra: 0 fechado, 1 aberto
+let app = 0, quer = 0, dobra = 1, dobrando = false, aberto = 0, aberta = -1; // app: o que está no celular; quer: o que foi pedido; dobra: 0 fechado, 1 aberto
 let t = 0, visivel = true; // t: quantas telas já rolaram dentro da abertura
 function rola() {
   const vh = innerHeight, a = secao.getBoundingClientRect(), o = obra.getBoundingClientRect();
   t = Math.max(0, -a.top / vh); visivel = a.bottom > 0;
   if (calmo) return;
   const p = preso(-o.top / Math.max(1, o.height - vh)); aberto = suave(preso(p / .32));
-  pilha.style.setProperty('--abre', (aberto * suave(dobra)).toFixed(4));
+  const abre = aberto * suave(dobra); if (abre !== aberta) {
+    aberta = abre; pilha.style.setProperty('--abre', abre.toFixed(4)); pilha.classList.toggle('mexendo', abre > 0 && abre < 1);
+    pilha.style.setProperty('--grossura', abre.toFixed(1)); // a borda grossa muda em degraus: repintar as cinco placas a cada quadro pesa
+  }
   const ativo = p < .2 ? 0 : Math.min(4, Math.floor((p - .2) / .16));
   for (const f of fichas) f.querySelectorAll('.camadas li').forEach((e, i) => e.classList.toggle('ativo', i === ativo));
   placas.forEach((e, i) => e.classList.toggle('ativa', i === ativo && p > .2));
@@ -44,8 +47,11 @@ rola();
 
 /* ---------- O notebook ---------- */
 letras.finally(() => document.documentElement.classList.add('assina'));
-const telas = [['barco', '#ffb52e'], ['cupom', '#ffcf1a'], ['aga', '#c22a3e'], ['millenna', '#9a6bd8']].map(([n, cor]) => ({ src: `img/${n}.webp`, cor }));
-const nb = await letras.then(() => notebook(lona, { leve: Math.min(screen.width, screen.height) < 600, telas })).catch((e) => { // sem 3D: a página parada, com a foto do notebook no lugar
+const telas = [['barco', '#ffb52e'], ['cupom', '#ffcf1a'], ['aga', '#c22a3e'], ['millenna', '#9a6bd8']].map(([n, cor]) => ({ src: `img/${innerWidth <= 760 ? 'p/' : ''}${n}.webp`, cor }));
+// Celular e tablet recebem uma versão mais leve do 3D. (O tamanho da tela não serve de pista: alguns navegadores o escondem.)
+const leve = matchMedia('(pointer: coarse)').matches || Math.min(innerWidth, innerHeight) < 600, cheia = Math.min(devicePixelRatio || 1, leve ? 1.5 : 2);
+if (leve) document.documentElement.classList.add('leve');
+const nb = await letras.then(() => notebook(lona, { leve, densidade: cheia, telas })).catch((e) => { // sem 3D: a página parada, com a foto do notebook no lugar
   calmo = true; pilha.style.removeProperty('--abre'); document.documentElement.classList.add('sem-3d');
   document.head.append(Object.assign(document.createElement('link'), { rel: 'stylesheet', href: 'parado.css' })); throw e;
 });
@@ -107,7 +113,8 @@ function larguraDoTexto(h) { if (!larguras.has(h)) { const r = document.createRa
 addEventListener('resize', () => { enquadra(); PECAS.forEach((e) => larguras.delete(e.querySelector('h2'))); if (calmo) parado(); });
 
 /* ---------- Raio-x: o ponteiro abre a carcaça ---------- */
-let mexeu = false, tempo = 0, anterior = 0, lentos = 0, contados = 0, nivel = 0; const cheia = Math.min(devicePixelRatio || 1, 2);
+let mexeu = false, tempo = 0, anterior = 0, lentos = 0, contados = 0, nivel = 0; const espera = leve ? 30 : 60;
+const DEGRAUS = leve ? [() => nb.metade(), () => nb.densidade(cheia * .8), () => nb.densidade(cheia * .66)] : [() => nb.densidade(cheia * .8), () => nb.densidade(cheia * .62)];
 const raio = () => Math.min(lona.clientWidth, lona.clientHeight) * (retrato ? .17 : .14);
 function ponteiro(e) {
   const c = lona.getBoundingClientRect(), x = e.clientX - c.left, y = e.clientY - c.top; mexeu = true;
@@ -140,9 +147,9 @@ function quadro(agora) {
   const dt = Math.min(.1, (agora - anterior) / 1000 || 0); anterior = agora;
   if (!visivel || document.hidden) return;
   tempo += dt; chegada(); roteiro(); const pintou = nb.passo(dt);
-  if (pintou && dt < .1 && ++contados > 40) { // computador lento: menos pontos por polegada, mesmo desenho
+  if ((pintou || leve && nivel) && dt < .1 && ++contados > 40) { // aparelho lento: alivia um degrau por vez, sem mudar o desenho
     if (dt > .026) lentos++;
-    if (contados > 100) { if (lentos > 30 && nivel < 2) nb.densidade(cheia * [.8, .62][nivel++]); contados = 41; lentos = 0; }
+    if (contados > 40 + espera) { if (lentos > espera * (leve && !nivel ? .2 : .5)) DEGRAUS[nivel++]?.(); contados = 41; lentos = 0; }
   }
 }
 function parado() { nb.pronto(); nb.camera(abertura(), true); let n = 0; const f = () => { nb.passo(.03); if (++n < 80) requestAnimationFrame(f); }; f(); }

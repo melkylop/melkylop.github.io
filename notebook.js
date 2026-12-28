@@ -53,11 +53,13 @@ const FILAS = [
 ];
 const TEC = { x0: -1.4, z0: -.8, u: 2.8 / 15, alto: [.115, .17, .17, .17, .17, .17], w: 2.8, d: .965 };
 function teclado() {
-  const e = 2048 / TEC.w, [c, x] = folha(2048, Math.round(TEC.d * e)), pecas = [], nomes = {};
+  const e = 2048 / TEC.w, [c, x] = folha(2048, Math.round(TEC.d * e)), pecas = [], nomes = {}, moldes = new Map();
+  // quase todas as teclas têm o mesmo tamanho: um molde por medida, em vez de esculpir as 78
+  const tecla = (w, d, cx, cz) => { const k = w.toFixed(4) + d.toFixed(4); if (!moldes.has(k)) moldes.set(k, chapa(contorno(w, d, .02), .05, .009, 0, 3)); return new THREE.BufferGeometry().copy(moldes.get(k)).translate(cx, 0, cz); };
   x.fillStyle = '#000'; x.fillRect(0, 0, c.width, c.height); x.textBaseline = 'middle';
   let z = TEC.z0, n = 0;
   const poe = (nome, px, pz, w, d, forma) => {
-    const g = chapa(forma || contorno(w - .024, d - .024, .02, px + w / 2, pz + d / 2), .05, .009, 0, 3), t = new Float32Array(g.attributes.position.count).fill(n);
+    const g = forma ? chapa(forma, .05, .009, 0, 3) : tecla(w - .024, d - .024, px + w / 2, pz + d / 2), t = new Float32Array(g.attributes.position.count).fill(n);
     g.setAttribute('tecla', new THREE.BufferAttribute(t, 1)); plana(g, TEC.w, TEC.d, 0, TEC.z0 + TEC.d / 2); pecas.push(g); if (nome) nomes[nome.toLowerCase()] ??= n; n++;
     if (nome) { x.fillStyle = '#fff'; const curto = nome.length === 1; escreve(x, nome, (px + w / 2 + 1.4) * e, (pz + d / 2 - TEC.z0) * e + 2, curto ? 46 : 27, '#fff', 500, 'center'); }
   };
@@ -149,13 +151,22 @@ function estudio(render) {
   const pm = new THREE.PMREMGenerator(render), t = pm.fromScene(cena, .025).texture; pm.dispose(); return t;
 }
 
+// devolve a página por um instante entre uma peça e outra: montar tudo de uma vez a deixaria presa
+const respira = () => new Promise((ok) => { const c = new MessageChannel(); c.port1.onmessage = () => { c.port1.close(); ok(); }; setTimeout(() => c.port2.postMessage(0)); });
+
 export async function notebook(lona, { densidade = Math.min(devicePixelRatio || 1, 2), leve = false, telas = [] } = {}) {
+  await respira();
   await Promise.race([Promise.all([`800 20px ${LETRA}`, `500 20px ${LETRA}`].map((f) => document.fonts.load(f, 'Aãç'))).catch(() => {}), new Promise((ok) => setTimeout(ok, 2500))]);
   const render = new THREE.WebGLRenderer({ canvas: lona, antialias: true, alpha: true, powerPreference: 'high-performance' });
-  render.toneMapping = THREE.NeutralToneMapping; render.toneMappingExposure = 1.05; render.shadowMap.enabled = true; render.shadowMap.type = THREE.PCFShadowMap; render.shadowMap.autoUpdate = false; render.setClearColor(0, 0);
-  const cena = new THREE.Scene(), camera = new THREE.PerspectiveCamera(FOV, 1, .1, 60), tudo = new THREE.Group(); cena.add(tudo); cena.environment = estudio(render);
-  const aniso = Math.min(8, render.capabilities.getMaxAnisotropy());
-  const textura = (c, cor = true) => { const t = new THREE.CanvasTexture(c); if (cor) t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = aniso; return t; };
+  render.toneMapping = THREE.NeutralToneMapping; render.toneMappingExposure = 1.05; render.shadowMap.enabled = true; render.shadowMap.type = THREE.PCFShadowMap; render.shadowMap.autoUpdate = false; render.setClearColor(0, 0); render.debug.checkShaderErrors = false; // conferir os efeitos faria a página esperar a placa de vídeo
+  const cena = new THREE.Scene(), camera = new THREE.PerspectiveCamera(FOV, 1, .1, 60), tudo = new THREE.Group(); cena.add(tudo); await respira(); cena.environment = estudio(render); await respira();
+  const aniso = Math.min(leve ? 4 : 8, render.capabilities.getMaxAnisotropy());
+  const cabe = (c) => { // no celular a cena inteira tem uns 600 pontos de largura: etiqueta maior do que 1024 só gasta memória
+    const k = leve ? Math.min(1, 1024 / Math.max(c.width, c.height)) : 1; if (k === 1) return c;
+    const [m, x] = folha(Math.round(c.width * k), Math.round(c.height * k)); x.imageSmoothingQuality = 'high'; x.drawImage(c, 0, 0, m.width, m.height); return m;
+  };
+  const novas = [], sobe = async () => { while (novas.length) { render.initTexture(novas.shift()); await respira(); } };
+  const textura = (d, cor = true) => { const c = cabe(d), t = new THREE.CanvasTexture(c); if (cor) t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = aniso; novas.push(t); return t; };
 
   /* ---------- materiais, todos com o mesmo raio-x ---------- */
   const uRaio = { value: new THREE.Vector3(0, 0, 0) }, uTempo = { value: 0 }, uTecla = { value: new Float32Array(90) }, uTelaCor = { value: new THREE.Color(0, 0, 0) };
@@ -192,7 +203,8 @@ totalEmissiveRadiance += vec3(1., .3, .07) * borda * 2.6;`)
   // sobe: altura com tudo aberto
   const nomesPartes = [['tampa', 2.0], ['teclas', 1.42], ['deck', .98], ['memoria', .5], ['cpu', .12], ['ventoinhas', -.24], ['placa', -.62], ['bateria', -1.06], ['fundo', -1.5]];
   const P = {}; nomesPartes.forEach(([n, sobe], i) => { const g = new THREE.Group(); g.name = n; tudo.add(g); P[n] = { g, sobe, i, uApaga: { value: 1 }, y: 0, vira: 0 }; });
-  const malha = (parte, geo, mat, sombra = true) => { const m = new THREE.Mesh(geo, mat); m.castShadow = sombra; m.receiveShadow = true; m.renderOrder = nomesPartes.findIndex(([n]) => n === parte); P[parte].g.add(m); return m; };
+  await respira();
+  const malha = (parte, geo, mat, sombra = true) => { const m = new THREE.Mesh(geo, mat); m.castShadow = sombra; m.receiveShadow = true; m.renderOrder = nomesPartes.findIndex(([n]) => n === parte); m.matrixAutoUpdate = false; P[parte].g.add(m); return m; };
   const ALU = { color: '#c3c7ce', metalness: 1, roughness: .42, envMapIntensity: 1 };
 
   // carcaça de baixo
@@ -200,48 +212,62 @@ totalEmissiveRadiance += vec3(1., .3, .07) * borda * 2.6;`)
     const parte = P.fundo; malha('fundo', funde([chapa(contorno(LARG, PROF, .17), .035, .012), chapa(anel, .1, .004, .03)]), material(ALU, { parte }));
     malha('fundo', plana(chapa(contorno(LARG - .09, PROF - .09, .12), .004, 0, .034), 1, 1), material({ color: '#23262d', metalness: .6, roughness: .55 }, { parte }), false);
     const paraf = []; for (const x of [-1.48, 0, 1.48]) for (const z of [-.98, .98]) paraf.push(rolo(.045, .07, x, .035, z, 18)); malha('fundo', funde(paraf), material({ color: '#c9ced6', metalness: 1, roughness: .3 }, { parte })); }
-  // bateria
-  { const parte = P.bateria, bw = 2.9, bd = .84, cz = .56, cel = []; for (const [meio, larg] of [[-.25, .5], [.125, .25], [.375, .25]]) cel.push(chapa(contorno(bw * larg - .03, bd, .05, meio * bw, cz), .062, .012, .04));
-    malha('bateria', plana(funde(cel), bw, bd, 0, cz), material({ map: textura(etiquetaBateria(bw, bd)), roughness: .5, metalness: 0}, { parte }));
-    malha('bateria', funde([caixa(.36, .02, .05, 0, .05, .12), caixa(.03, .012, .1, -.1, .055, .08), caixa(.03, .012, .1, .1, .055, .08), caixa(.03, .012, .1, 0, .055, .08)]), material({ color: '#ff6a2b', roughness: .5 }, { parte })); }
-  // placa-mãe
-  { const parte = P.placa, forma = contorno(PLACA.w, PLACA.d, .05, 0, PLACA.cz); for (const l of [-1, 1]) { const f = new THREE.Path(); f.absarc(l * 1.0, .56, .415, 0, Math.PI * 2, false); forma.holes.push(f); }
-    const [cor, luz] = trilhas();
-    malha('placa', plana(chapa(forma, .022, .003, .045, 40), PLACA.w, PLACA.d, 0, PLACA.cz), material({ map: textura(cor), emissiveMap: textura(luz), emissive: '#ffffff', emissiveIntensity: 1.2, roughness: .55, metalness: .1 }, { parte, pulso: true }));
-    const chips = [], prata = [], ouro = []; semente = 5;
-    for (const [w, d, x, z] of [[.17, .17, -.42, -.9], [.13, .13, .43, -.88], [.12, .2, -.45, -.34], [.12, .2, .45, -.34], [.1, .1, -.42, -.62], [.09, .14, .44, -.62], [.16, .07, -.2, -.98], [.14, .06, .18, -.99], [.08, .08, -1.38, -.18], [.1, .06, 1.36, -.17], [.12, .05, -.66, -.13], [.12, .05, .66, -.13]]) chips.push(chapa(contorno(w, d, .01, x, z), .034, .005, .066, 2));
-    for (let i = 0; i < 150; i++) { const x = (acaso() - .5) * 1.12, z = -1.02 + acaso() * .9; if (Math.abs(x) < .3 && z > -.9 && z < -.12) continue; (i % 3 ? prata : ouro).push(caixa(.022, .016, .012, x, .066, z)); }
-    for (let i = 0; i < 16; i++) prata.push(rolo(.022, .04, (i % 8 - 3.5) * .065, .066, i < 8 ? -.945 : -.9, 12));
-    malha('placa', funde(chips), material({ color: '#0c0d10', roughness: .42, clearcoat: .3 }, { parte })); malha('placa', funde(prata), material({ color: '#cfd4db', metalness: 1, roughness: .28 }, { parte })); malha('placa', funde(ouro), material({ color: '#b98240', metalness: .7, roughness: .4 }, { parte }));
-    malha('placa', funde([[-1.56, -.86], [-1.56, -.62], [1.56, -.86], [1.56, -.62], [1.56, -.34]].map(([x, z]) => chapa(contorno(.14, .17, .02, x, z), .06, .008, .045, 3))), material({ color: '#d5dae1', metalness: 1, roughness: .25 }, { parte })); }
-  // processador
-  const CPU = [0, -.66];
-  { const parte = P.cpu; malha('cpu', plana(chapa(contorno(.5, .42, .015, ...CPU), .022, .003, .068), .5, .42, ...CPU), material({ map: textura(etiquetaChip()), roughness: .5 }, { parte }));
-    malha('cpu', plana(chapa(contorno(.27, .19, .006, ...CPU), .02, .003, .09), .27, .19, ...CPU), material({ map: textura(silicio()), metalness: .55, roughness: .3, iridescence: .55, iridescenceIOR: 1.6, iridescenceThicknessMinimum: 260, iridescenceThicknessMaximum: 380, envMapIntensity: .8 }, { parte })); }
-  // memória
-  { const parte = P.memoria, cz = -.27; malha('memoria', plana(chapa(contorno(.72, .32, .01, 0, cz), .016, .002, .085), .72, .32, 0, cz), material({ map: textura(etiquetaMemoria()), roughness: .5 }, { parte }));
-    malha('memoria', funde([-.275, .275].map((x) => chapa(contorno(.11, .2, .008, x, cz - .02), .026, .004, .1, 2))), material({ color: '#0c0d10', roughness: .4 }, { parte })); }
-  // ventoinhas e tubos de cobre
-  const helices = [];
-  { const parte = P.ventoinhas, preto = material({ color: '#1b1d22', roughness: .5, metalness: .3 }, { parte }), cobre = material({ color: '#d98a5a', metalness: 1, roughness: .24 }, { parte });
-    for (const l of [-1, 1]) {
-      const aro = new THREE.Shape(); aro.absarc(l * 1.0, .56, .405, 0, Math.PI * 2, false); const f = new THREE.Path(); f.absarc(l * 1.0, .56, .345, 0, Math.PI * 2, false); aro.holes.push(f); malha('ventoinhas', chapa(aro, .072, .006, .042, 40), preto);
-      const h = new THREE.Group(); h.position.set(l * 1.0, 0, -.56); const pas = [];
-      for (let i = 0; i < 29; i++) { const p = new THREE.BoxGeometry(.2, .05, .009, 4, 1, 1), q = p.attributes.position; for (let k = 0; k < q.count; k++) { const u = (q.getX(k) + .1) / .2; q.setZ(k, q.getZ(k) + u * u * .075); } p.computeVertexNormals(); p.translate(.225, .078, 0); p.rotateY(i / 29 * Math.PI * 2); pas.push(p); }
-      const m = new THREE.Mesh(funde(pas), material({ color: '#3a3e47', roughness: .42, metalness: .35 }, { parte })), cubo = new THREE.Mesh(funde([rolo(.13, .06, 0, .048, 0, 40)]), preto), laranja = new THREE.Mesh(rolo(.075, .004, 0, .108, 0, 36), material({ color: '#ff6a2b', roughness: .4 }, { parte }));
-      for (const k of [m, cubo, laranja]) { k.castShadow = k.receiveShadow = true; h.add(k); } P.ventoinhas.g.add(h); helices.push(h);
-    }
-    for (const dz of [-.035, .035]) { const curva = new THREE.CatmullRomCurve3([[-1.32, .125, -.98 + dz], [-.8, .125, -.985 + dz], [-.4, .125, -.86 + dz], [-.12, .125, -.68 + dz], [.12, .125, -.68 + dz], [.4, .125, -.86 + dz], [.8, .125, -.985 + dz], [1.32, .125, -.98 + dz]].map((p) => new THREE.Vector3(...p))); const t = new THREE.TubeGeometry(curva, 90, .031, 12); t.scale(1, .55, 1); t.translate(0, .062, 0); malha('ventoinhas', t, cobre); }
-    malha('ventoinhas', funde([chapa(contorno(.4, .3, .02, ...CPU), .016, .004, .112)]), cobre);
-    const aletas = []; for (const l of [-1, 1]) for (let i = 0; i < 26; i++) aletas.push(caixa(.006, .075, .1, l * (.72 + i * .024), .04, -1.045)); malha('ventoinhas', funde(aletas), cobre); }
+  // O miolo só aparece quando o notebook se abre em peças. Ele é montado depois, com o notebook já na tela, uma peça por vez.
+  const helices = [], CPU = [0, -.66], MIOLO = {
+    // bateria
+    bateria() {
+      { const parte = P.bateria, bw = 2.9, bd = .84, cz = .56, cel = []; for (const [meio, larg] of [[-.25, .5], [.125, .25], [.375, .25]]) cel.push(chapa(contorno(bw * larg - .03, bd, .05, meio * bw, cz), .062, .012, .04));
+      malha('bateria', plana(funde(cel), bw, bd, 0, cz), material({ map: textura(etiquetaBateria(bw, bd)), roughness: .5, metalness: 0}, { parte }));
+      malha('bateria', funde([caixa(.36, .02, .05, 0, .05, .12), caixa(.03, .012, .1, -.1, .055, .08), caixa(.03, .012, .1, .1, .055, .08), caixa(.03, .012, .1, 0, .055, .08)]), material({ color: '#ff6a2b', roughness: .5 }, { parte })); }
+    },
+    // placa-mãe
+    placa() {
+      { const parte = P.placa, forma = contorno(PLACA.w, PLACA.d, .05, 0, PLACA.cz); for (const l of [-1, 1]) { const f = new THREE.Path(); f.absarc(l * 1.0, .56, .415, 0, Math.PI * 2, false); forma.holes.push(f); }
+      const [cor, luz] = trilhas();
+      malha('placa', plana(chapa(forma, .022, .003, .045, 40), PLACA.w, PLACA.d, 0, PLACA.cz), material({ map: textura(cor), emissiveMap: textura(luz), emissive: '#ffffff', emissiveIntensity: 1.2, roughness: .55, metalness: .1 }, { parte, pulso: true }));
+      const chips = [], prata = [], ouro = []; semente = 5;
+      for (const [w, d, x, z] of [[.17, .17, -.42, -.9], [.13, .13, .43, -.88], [.12, .2, -.45, -.34], [.12, .2, .45, -.34], [.1, .1, -.42, -.62], [.09, .14, .44, -.62], [.16, .07, -.2, -.98], [.14, .06, .18, -.99], [.08, .08, -1.38, -.18], [.1, .06, 1.36, -.17], [.12, .05, -.66, -.13], [.12, .05, .66, -.13]]) chips.push(chapa(contorno(w, d, .01, x, z), .034, .005, .066, 2));
+      for (let i = 0; i < 150; i++) { const x = (acaso() - .5) * 1.12, z = -1.02 + acaso() * .9; if (Math.abs(x) < .3 && z > -.9 && z < -.12) continue; (i % 3 ? prata : ouro).push(caixa(.022, .016, .012, x, .066, z)); }
+      for (let i = 0; i < 16; i++) prata.push(rolo(.022, .04, (i % 8 - 3.5) * .065, .066, i < 8 ? -.945 : -.9, 12));
+      malha('placa', funde(chips), material({ color: '#0c0d10', roughness: .42, clearcoat: .3 }, { parte })); malha('placa', funde(prata), material({ color: '#cfd4db', metalness: 1, roughness: .28 }, { parte })); malha('placa', funde(ouro), material({ color: '#b98240', metalness: .7, roughness: .4 }, { parte }));
+      malha('placa', funde([[-1.56, -.86], [-1.56, -.62], [1.56, -.86], [1.56, -.62], [1.56, -.34]].map(([x, z]) => chapa(contorno(.14, .17, .02, x, z), .06, .008, .045, 3))), material({ color: '#d5dae1', metalness: 1, roughness: .25 }, { parte })); }
+    },
+    // processador
+    cpu() {
+      { const parte = P.cpu; malha('cpu', plana(chapa(contorno(.5, .42, .015, ...CPU), .022, .003, .068), .5, .42, ...CPU), material({ map: textura(etiquetaChip()), roughness: .5 }, { parte }));
+      malha('cpu', plana(chapa(contorno(.27, .19, .006, ...CPU), .02, .003, .09), .27, .19, ...CPU), material({ map: textura(silicio()), metalness: .55, roughness: .3, iridescence: .55, iridescenceIOR: 1.6, iridescenceThicknessMinimum: 260, iridescenceThicknessMaximum: 380, envMapIntensity: .8 }, { parte })); }
+    },
+    // memória
+    memoria() {
+      { const parte = P.memoria, cz = -.27; malha('memoria', plana(chapa(contorno(.72, .32, .01, 0, cz), .016, .002, .085), .72, .32, 0, cz), material({ map: textura(etiquetaMemoria()), roughness: .5 }, { parte }));
+      malha('memoria', funde([-.275, .275].map((x) => chapa(contorno(.11, .2, .008, x, cz - .02), .026, .004, .1, 2))), material({ color: '#0c0d10', roughness: .4 }, { parte })); }
+    },
+    // ventoinhas e tubos de cobre
+    ventoinhas() {
+      { const parte = P.ventoinhas, preto = material({ color: '#1b1d22', roughness: .5, metalness: .3 }, { parte }), cobre = material({ color: '#d98a5a', metalness: 1, roughness: .24 }, { parte });
+      for (const l of [-1, 1]) {
+        const aro = new THREE.Shape(); aro.absarc(l * 1.0, .56, .405, 0, Math.PI * 2, false); const f = new THREE.Path(); f.absarc(l * 1.0, .56, .345, 0, Math.PI * 2, false); aro.holes.push(f); malha('ventoinhas', chapa(aro, .072, .006, .042, 40), preto);
+        const h = new THREE.Group(); h.position.set(l * 1.0, 0, -.56); const pas = [];
+        for (let i = 0; i < 29; i++) { const p = new THREE.BoxGeometry(.2, .05, .009, 4, 1, 1), q = p.attributes.position; for (let k = 0; k < q.count; k++) { const u = (q.getX(k) + .1) / .2; q.setZ(k, q.getZ(k) + u * u * .075); } p.computeVertexNormals(); p.translate(.225, .078, 0); p.rotateY(i / 29 * Math.PI * 2); pas.push(p); }
+        const m = new THREE.Mesh(funde(pas), material({ color: '#3a3e47', roughness: .42, metalness: .35 }, { parte })), cubo = new THREE.Mesh(funde([rolo(.13, .06, 0, .048, 0, 40)]), preto), laranja = new THREE.Mesh(rolo(.075, .004, 0, .108, 0, 36), material({ color: '#ff6a2b', roughness: .4 }, { parte }));
+        for (const k of [m, cubo, laranja]) { k.castShadow = k.receiveShadow = true; k.matrixAutoUpdate = false; h.add(k); } P.ventoinhas.g.add(h); helices.push(h);
+      }
+      for (const dz of [-.035, .035]) { const curva = new THREE.CatmullRomCurve3([[-1.32, .125, -.98 + dz], [-.8, .125, -.985 + dz], [-.4, .125, -.86 + dz], [-.12, .125, -.68 + dz], [.12, .125, -.68 + dz], [.4, .125, -.86 + dz], [.8, .125, -.985 + dz], [1.32, .125, -.98 + dz]].map((p) => new THREE.Vector3(...p))); const t = new THREE.TubeGeometry(curva, 90, .031, 12); t.scale(1, .55, 1); t.translate(0, .062, 0); malha('ventoinhas', t, cobre); }
+      malha('ventoinhas', funde([chapa(contorno(.4, .3, .02, ...CPU), .016, .004, .112)]), cobre);
+      const aletas = []; for (const l of [-1, 1]) for (let i = 0; i < 26; i++) aletas.push(caixa(.006, .075, .1, l * (.72 + i * .024), .04, -1.045)); malha('ventoinhas', funde(aletas), cobre); }
+    },
+  };
+  await respira();
   // tampo com o teclado
   { const parte = P.deck, forma = contorno(LARG, PROF, .17); forma.holes.push(contorno(TEC.w + .05, TEC.d + .05, .035, 0, TEC.z0 + TEC.d / 2, THREE.Path), contorno(1.2, .7, .05, 0, .68, THREE.Path));
     malha('deck', plana(chapa(forma, .034, .01, .13, 12), LARG, PROF), material({ ...ALU, map: textura(etiquetaDeck()) }, { parte, raio: true }), false);
     malha('deck', chapa(contorno(1.185, .685, .045, 0, .68), .028, .006, .132), material({ ...ALU, roughness: .3, color: '#9ea2ab' }, { parte, raio: true }), false);
     malha('deck', chapa(contorno(TEC.w + .06, TEC.d + .06, .035, 0, TEC.z0 + TEC.d / 2), .008, 0, .126), material({ color: '#0a0b0d', roughness: .8, emissive: '#ffb27a', emissiveIntensity: .012 }, { parte, raio: true }), false); }
-  const kb = teclado();
+  await respira();
+  const kb = teclado(); await respira();
   malha('teclas', kb.geo.translate(0, .138, 0), material({ color: '#1c1e24', roughness: .55, metalness: .05, emissive: '#ffffff', emissiveMap: textura(kb.tinta), emissiveIntensity: .95 }, { parte: P.teclas, raio: true, tecla: true }), false);
 
+  await respira();
   // tampa com a tela
   const tela = { tNome: { value: null }, tA: { value: null }, tB: { value: null }, uTroca: { value: 0 }, uEscreve: { value: 0 }, uFoto: { value: 0 }, uLuz: { value: 0 }, uFundo: { value: new THREE.Color('#ff6a2b') } };
   { const parte = P.tampa, h = 2.13, pinta = (g, z) => g.rotateX(Math.PI / 2).translate(0, h / 2, z);
@@ -266,8 +292,8 @@ totalEmissiveRadiance += vec3(1., .3, .07) * borda * 2.6;`)
   /* ---------- estado ---------- */
   let abre = 0, abreAlvo = 0, solta = 0, passoAtual = 0, foto = 0, vezFoto = 0, tFoto = 0, trocando = -1, raioAlvo = 0, raio = 0, fecha = 0, tempo = 0, vao = 1;
   const olho = { az: .3, el: .36, d: 9, x: 0, y: .6, z: 0, tx: .5, ty: .5 }, alvo = { ...olho }, mouse = { x: 0, y: 0, sx: 0, sy: 0, px: 0, py: 0, qx: 0, qy: 0 };
-  const v = new THREE.Vector3(), DENTRO = ['memoria', 'cpu', 'ventoinhas', 'placa', 'bateria'];
-  let medida = '', ultimo = '', sombraDe = '';
+  const v = new THREE.Vector3(), DENTRO = ['memoria', 'cpu', 'ventoinhas', 'placa', 'bateria'], prontas = new Set(); let aquece = '';
+  let medida = '', ultimo = '', sombraDe = '', vistaDe = '';
   function tamanho() { // mudar o tamanho apaga a tela: só quando mudou mesmo, e desenhando de novo na hora
     const m = [lona.clientWidth, lona.clientHeight, densidade].join(); if (m === medida) return; const primeira = !medida; medida = m;
     render.setPixelRatio(densidade); render.setSize(lona.clientWidth, lona.clientHeight, false); camera.aspect = lona.clientWidth / lona.clientHeight;
@@ -288,7 +314,7 @@ totalEmissiveRadiance += vec3(1., .3, .07) * borda * 2.6;`)
     t.position.z = mistura(-1.1, 1.06 - .5 * Math.max(0, 1 - Math.abs(passoAtual)), e); t.position.y += .165;
     chao.material.opacity = .3 * (1 - preso(solta * 3)); chao.visible = solta < .33;
     // fechado e sem raio-x, o miolo não aparece: não gasta a placa de vídeo com ele
-    const miolo = solta > .002 || raio > 1; for (const n of DENTRO) P[n].g.visible = miolo;
+    const miolo = solta > .002 || raio > 1; for (const n of DENTRO) P[n].g.visible = prontas.has(n) && (miolo || n === aquece);
   }
   function camerar(dt) { // -1 vai direto ao destino; quase zero só refaz o quadro
     const f = dt === -1 ? 1 : 1 - Math.exp(-dt * 5.5); for (const k in olho) olho[k] += (alvo[k] - olho[k]) * f;
@@ -297,15 +323,18 @@ totalEmissiveRadiance += vec3(1., .3, .07) * borda * 2.6;`)
     camera.position.set(olho.x + Math.sin(az) * Math.cos(el) * olho.d, olho.y + Math.sin(el) * olho.d, olho.z + Math.cos(az) * Math.cos(el) * olho.d); camera.lookAt(olho.x, olho.y, olho.z);
     camera.setViewOffset(L, A, -(olho.tx - .5) * L, -(olho.ty - .5) * A, L, A);
   }
-  const teclaDesce = new Float32Array(90);
-  function aperta(nome) { const i = kb.nomes[nome.toLowerCase()]; if (i !== undefined) teclaDesce[i] = 1; }
+  const teclaDesce = new Float32Array(90); let digita = 0, par = 0, meia = false;
+  function aperta(nome) { const i = kb.nomes[nome.toLowerCase()]; if (i !== undefined) { teclaDesce[i] = 1; digita = 2; } }
 
   function passo(dt) {
     tempo += dt; uTempo.value = tempo;
     abre += (abreAlvo - abre) * (1 - Math.exp(-dt * 3.2));
     const vai = tela.uLuz; vai.value += ((abre > .25 && fecha < .5 ? 1 : 0) - vai.value) * (1 - Math.exp(-dt * 5));
     helices.forEach((h, i) => { h.rotation.y += dt * (i ? -7 : 7); });
-    for (let i = 0; i < 90; i++) { teclaDesce[i] *= Math.exp(-dt * 7); uTecla.value[i] += (Math.min(1, teclaDesce[i] * 1.4) - uTecla.value[i]) * Math.min(1, dt * 26); }
+    if (digita > 0) { // só faz a conta das teclas enquanto alguma se mexe
+      digita -= dt; const cai = Math.exp(-dt * 7), segue = Math.min(1, dt * 26);
+      for (let i = 0; i < 90; i++) { teclaDesce[i] *= cai; uTecla.value[i] = digita > 0 ? uTecla.value[i] + (Math.min(1, teclaDesce[i] * 1.4) - uTecla.value[i]) * segue : 0; }
+    }
     // a tela troca sozinha entre os sites
     if (foto > 0 && fotos.length > 1) {
       if (trocando >= 0) { trocando = Math.min(1, trocando + dt / .9); tela.uTroca.value = mistura(0, 1, suave(trocando)); if (trocando === 1) { tela.tA.value = tela.tB.value; tela.uTroca.value = 0; trocando = -1; } }
@@ -318,14 +347,25 @@ totalEmissiveRadiance += vec3(1., .3, .07) * borda * 2.6;`)
     raio += (raioAlvo * (1 - preso(solta * 4)) - raio) * (1 - Math.exp(-dt * 7)); uRaio.value.set(mouse.qx * densidade, (lona.clientHeight - mouse.qy) * densidade, raio * densidade);
     arruma(); camerar(dt);
     // a sombra só é refeita quando alguma peça se mexe, e o quadro só é refeito quando algo mudou
-    const peca = [solta, passoAtual, vao, abre].map((n) => n.toFixed(4)).join(), miolo = P.placa.g.visible, sinal = solta > .002 || raio > .5 ? '' : [peca, ...Object.values(olho).map((n) => n.toFixed(4)), mouse.sx.toFixed(4), mouse.sy.toFixed(4), vai.value.toFixed(3), tela.uFoto.value.toFixed(4), tela.uTroca.value.toFixed(4), tela.uEscreve.value.toFixed(4), vezFoto, corDaLuz.getHex(), Math.max(...uTecla.value).toFixed(3), medida].join();
+    const peca = [solta, passoAtual, vao, abre].map((n) => n.toFixed(4)).join(), miolo = DENTRO.map((n) => +P[n].g.visible).join(''), solto = solta > .002 || raio > .5;
+    const vista = peca + Object.values(olho).map((n) => n.toFixed(4)).join() + mouse.sx.toFixed(4) + mouse.sy.toFixed(4), sinal = solto ? '' : [vista, vai.value.toFixed(3), tela.uFoto.value.toFixed(4), tela.uTroca.value.toFixed(4), tela.uEscreve.value.toFixed(4), vezFoto, corDaLuz.getHex(), digita > 0 ? tempo : 0, medida].join();
     if (peca + miolo !== sombraDe) { sombraDe = peca + miolo; render.shadowMap.needsUpdate = true; }
     if (sinal && sinal === ultimo) return false;
+    // metade dos quadros: sempre, no aparelho que não dá conta; ou enquanto a pessoa lê e só as ventoinhas giram (esquenta menos e poupa bateria)
+    if (leve && (meia || solto && vista === vistaDe) && (par ^= 1)) return false; vistaDe = vista;
     ultimo = sinal; render.render(cena, camera); return true;
   }
 
-  // um desenho de aquecimento com tudo à mostra: assim a primeira abertura do notebook não engasga
-  tamanho(); arruma(); for (const n of DENTRO) P[n].g.visible = true; camerar(-1); render.shadowMap.needsUpdate = true; render.render(cena, camera); carregaTelas();
+  // primeira pintura: a placa de vídeo prepara os efeitos por conta própria, e a página segue livre enquanto isso
+  await sobe(); tamanho(); arruma(); camerar(-1); await render.compileAsync(cena, camera);
+  render.shadowMap.needsUpdate = true; render.render(cena, camera);
+  (async () => {
+    for (const n of ['placa', 'cpu', 'ventoinhas', 'bateria', 'memoria']) {
+      P[n].g.visible = false; MIOLO[n](); await respira(); await sobe(); await render.compileAsync(P[n].g, camera, cena);
+      prontas.add(n); aquece = n; ultimo = ''; await new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok))); // desenhada uma vez já dentro do notebook fechado, a peça não engasga ao sair
+    }
+    aquece = ''; await carregaTelas();
+  })().catch(() => {});
   return {
     passo, aperta, tamanho,
     abre(a) { abreAlvo = a; }, escreve(e) { tela.uEscreve.value = e; }, mostraFotos() { foto = 1; },
@@ -333,7 +373,7 @@ totalEmissiveRadiance += vec3(1., .3, .07) * borda * 2.6;`)
     camera(c, ja) { Object.assign(alvo, c); if (ja) camerar(-1); },
     olha(x, y) { mouse.x = x; mouse.y = y; },
     raioX(x, y, r, ja) { mouse.px = x; mouse.py = y; if (ja || raio < 3) { mouse.qx = x; mouse.qy = y; } raioAlvo = r; }, semRaio() { raioAlvo = 0; },
-    densidade(d) { densidade = d; tamanho(); },
+    densidade(d) { densidade = d; tamanho(); }, metade() { meia = true; },
     naTela(nome, x, y, z) { P[nome].g.updateWorldMatrix(true, false); v.set(x, y, z).applyMatrix4(P[nome].g.matrixWorld).project(camera); return [(v.x + 1) / 2 * lona.clientWidth, (1 - v.y) / 2 * lona.clientHeight]; },
     altura: (n) => P[n].g.position.y, pronto(s) { abre = abreAlvo = 1; tela.uEscreve.value = 1; tela.uLuz.value = 1; },
     P,

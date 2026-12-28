@@ -75,7 +75,10 @@ if (!calmo) {
 
 /* ---------- Placas dos sites: passam sozinhas, em volta sem fim ---------- */
 const trilho = $('.trilho'), setas = $('.setas'), originais = [...trilho.children], N = originais.length;
-if (!calmo) for (const li of originais) { const c = li.cloneNode(true); c.setAttribute('aria-hidden', 'true'); $('a', c).tabIndex = -1; trilho.append(c); } // a segunda volta, igual à primeira
+if (!calmo) { // a segunda volta, igual à primeira. Ela nasce num documento à parte, senão o navegador já baixaria todas as fotos
+  const fora = document.implementation.createHTMLDocument('');
+  for (const li of originais) { const c = fora.importNode(li, true), i = $('img', c); c.setAttribute('aria-hidden', 'true'); $('a', c).tabIndex = -1; for (const n of ['srcset', 'src']) { i.dataset[n] = i.getAttribute(n); i.removeAttribute(n); } trilho.append(c); }
+}
 const todos = [...trilho.children], blocos = $$('.bloco'), giros = [];
 const centro = (i) => todos[i].offsetLeft + todos[i].offsetWidth / 2 - trilho.clientWidth / 2;
 const noMeio = () => { let m = 0, d = 1e9; todos.forEach((e, i) => { const v = Math.abs(centro(i) - trilho.scrollLeft); if (v < d) { d = v; m = i; } }); return m; };
@@ -113,12 +116,13 @@ if (!calmo) {
   new IntersectionObserver(([e]) => { perto = e.isIntersecting; }, { threshold: .3 }).observe(trilho);
   setInterval(() => { const foco = document.activeElement; if (perto && !parada && !dedo && !andando && !document.hidden && !menu.open && !(trilho.contains(foco) && foco.matches(':focus-visible')) && performance.now() - mexeuEm > 4500) vai(1); }, 3000);
   // começa com um site de cada lado; só acerta quando a fileira chega perto, já com a tela no tamanho certo
-  new IntersectionObserver(([e], o) => { if (!e.isIntersecting || !innerWidth) return; o.disconnect(); trilho.scrollLeft = centro(N); gira(); }, { rootMargin: '60% 0px' }).observe(trilho);
+  new IntersectionObserver(([e], o) => { if (!e.isIntersecting || !innerWidth) return; o.disconnect(); for (const i of $$('img[data-src]', trilho)) { i.srcset = i.dataset.srcset; i.src = i.dataset.src; } trilho.scrollLeft = centro(N); gira(); }, { rootMargin: '150% 0px' }).observe(trilho);
 }
 
+const PEQUENAS = ['barco', 'cupom', 'brothers', 'ieadbam', 'aga', 'millenna']; // as que têm versão do tamanho do celular
 /* ---------- Contato: as prévias dos projetos seguem o mouse, ou a rolagem no celular ---------- */
 const contato = $('.contato'), rastro = $('.rastro'), pe = $('footer', contato), folhas = []; let vez = 0, ux = -999, uy = -999, camada = 1, roladaEm = scrollY;
-if (!calmo) for (const n of ['barco', 'tela-nota', 'github', 'cupom', 'linkedin', 'brothers', 'tela-barco', 'trust', 'aga', 'marte', 'tela-cupom', 'ieadbam', 'millenna']) { const i = new Image(); i.dataset.src = `img/${n}.webp`; i.alt = ''; rastro.append(i); folhas.push(i); }
+if (!calmo) for (const n of ['barco', 'tela-nota', 'github', 'cupom', 'linkedin', 'brothers', 'tela-barco', 'trust', 'aga', 'marte', 'tela-cupom', 'ieadbam', 'millenna']) { const i = new Image(); i.dataset.src = `img/${innerWidth <= 760 && PEQUENAS.includes(n) ? 'p/' : ''}${n}.webp`; i.alt = ''; rastro.append(i); folhas.push(i); }
 new IntersectionObserver(([e], o) => { if (e.isIntersecting) { for (const f of folhas) f.src = f.dataset.src; o.disconnect(); } }, { rootMargin: '120% 0px' }).observe(contato);
 function solta(x, y) {
   const f = folhas[vez++ % folhas.length]; y = Math.min(y, pe.offsetTop - f.offsetHeight * .55); // o rodapé fica livre
