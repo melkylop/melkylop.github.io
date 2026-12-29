@@ -47,7 +47,7 @@ rola();
 
 /* ---------- O notebook ---------- */
 letras.finally(() => document.documentElement.classList.add('assina'));
-const telas = [['barco', '#ffb52e'], ['cupom', '#ffcf1a'], ['aga', '#c22a3e'], ['millenna', '#9a6bd8']].map(([n, cor]) => ({ src: `img/${innerWidth <= 760 ? 'p/' : ''}${n}.webp`, cor }));
+const telas = [['barco', '#ffb52e'], ['cupom', '#ffcf1a'], ['brothers', '#f27ab8'], ['millenna', '#9a6bd8']].map(([n, cor]) => ({ src: `img/${innerWidth <= 760 ? 'p/' : ''}${n}.webp`, cor }));
 // Celular e tablet recebem uma versão mais leve do 3D. (O tamanho da tela não serve de pista: alguns navegadores o escondem.)
 const leve = matchMedia('(pointer: coarse)').matches || Math.min(innerWidth, innerHeight) < 600, cheia = Math.min(devicePixelRatio || 1, leve ? 1.5 : 2);
 if (leve) document.documentElement.classList.add('leve');

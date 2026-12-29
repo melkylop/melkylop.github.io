@@ -141,10 +141,10 @@ if (!calmo) {
   new IntersectionObserver(([e], o) => { if (!e.isIntersecting || !innerWidth) return; o.disconnect(); for (const i of $$('img[data-src]', trilho)) { i.srcset = i.dataset.srcset; i.src = i.dataset.src; } trilho.scrollLeft = centro(N); gira(); }, { rootMargin: '150% 0px' }).observe(trilho);
 }
 
-const PEQUENAS = ['barco', 'cupom', 'brothers', 'ieadbam', 'aga', 'millenna']; // as que têm versão do tamanho do celular
+const PEQUENAS = ['barco', 'cupom', 'brothers', 'ieadbam', 'millenna']; // as que têm versão do tamanho do celular
 /* ---------- Contato: as prévias dos projetos seguem o mouse, ou a rolagem no celular ---------- */
 const contato = $('.contato'), rastro = $('.rastro'), pe = $('footer', contato), folhas = []; let vez = 0, ux = -999, uy = -999, camada = 1, roladaEm = scrollY;
-if (!calmo) for (const n of ['barco', 'tela-nota', 'github', 'cupom', 'linkedin', 'brothers', 'tela-barco', 'trust', 'aga', 'marte', 'tela-cupom', 'ieadbam', 'millenna']) { const i = new Image(); i.dataset.src = `img/${innerWidth <= 760 && PEQUENAS.includes(n) ? 'p/' : ''}${n}.webp`; i.alt = ''; rastro.append(i); folhas.push(i); }
+if (!calmo) for (const n of ['barco', 'tela-nota', 'github', 'cupom', 'linkedin', 'brothers', 'tela-barco', 'trust', 'marte', 'tela-cupom', 'ieadbam', 'millenna']) { const i = new Image(); i.dataset.src = `img/${innerWidth <= 760 && PEQUENAS.includes(n) ? 'p/' : ''}${n}.webp`; i.alt = ''; rastro.append(i); folhas.push(i); }
 new IntersectionObserver(([e], o) => { if (e.isIntersecting) { for (const f of folhas) f.src = f.dataset.src; o.disconnect(); } }, { rootMargin: '120% 0px' }).observe(contato);
 function solta(x, y) {
   const f = folhas[vez++ % folhas.length]; y = Math.min(y, pe.offsetTop - f.offsetHeight * .55); // o rodapé fica livre
