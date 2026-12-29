@@ -9,13 +9,14 @@ botao.addEventListener('click', () => menu.showModal());
 menu.addEventListener('click', (e) => { if (e.target.closest('a, .fecha-menu')) menu.close(); });
 /* ---------- Links da própria página: confere a chegada ---------- */
 // Quem clica enquanto as letras ainda chegam pararia no lugar errado, porque os textos mudam de altura no caminho.
+const recrutar = $('.recrutar'), direto = $$('.vaga').some((v) => '#' + v.id === location.hash); // direto: o link aberto já aponta para uma vaga
 let destino = null, limite = 0, antes = -1, proxima = 0, pronta = false;
 Promise.all([window.letras, new Promise((ok) => (document.readyState === 'complete' ? ok() : addEventListener('load', ok, { once: true })))])
   .then(() => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok)))).then(() => document.fonts.ready).then(() => { pronta = true; }); // a lista de letras chega antes dos arquivos delas
 function confere() {
   if (!destino || performance.now() > limite) { destino = null; return; }
   const falta = Math.min(destino.getBoundingClientRect().top, document.documentElement.scrollHeight - innerHeight - scrollY), quieta = scrollY === antes; antes = scrollY;
-  if (quieta && Math.abs(falta) > 2) destino.scrollIntoView(); else if (quieta && pronta) { destino = null; return; }
+  if (quieta && Math.abs(falta) > 2) destino.scrollIntoView(destino === recrutar && direto ? { behavior: 'instant' } : undefined); else if (quieta && pronta) { destino = null; return; }
   proxima = setTimeout(confere, 180);
 }
 function rumo(ancora) { destino = ancora.length > 1 ? document.getElementById(ancora.slice(1)) : null; limite = performance.now() + 7000; antes = -1; clearTimeout(proxima); if (destino) proxima = setTimeout(confere, 180); }
@@ -58,6 +59,27 @@ function leitura() {
   if (n === lidas) return; lidas = n; palavras.forEach((e, i) => e.classList.toggle('acesa', i < n));
 }
 inclina($('.sobre'), $('.folha'), 13, 9);
+
+/* ---------- Recrutadores: a vaga escolhida vira o crachá e troca as provas ---------- */
+const vagas = $$('.vaga'), cracha = $('.cracha'), cartao = $('.cartao'), cargo = $('.cargo');
+{
+  const escolhe = document.createElement('div'), pilhaVagas = document.createElement('div'); let atual = 0, girando = null;
+  escolhe.className = 'escolhe'; escolhe.setAttribute('role', 'group'); escolhe.setAttribute('aria-label', 'Escolha a vaga'); pilhaVagas.className = 'vagas'; pilhaVagas.setAttribute('aria-live', 'polite');
+  const nome = (k) => $('h3', vagas[k]).textContent, botoes = vagas.map((v, k) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = $('h3', v).dataset.curto || nome(k); b.addEventListener('click', () => { if (k === atual) return; mostra(k); history.replaceState(null, '', '#' + v.dataset.vaga); }); escolhe.append(b); return b; });
+  function mostra(k, vira = !calmo) {
+    atual = k; vagas.forEach((v, i) => v.classList.toggle('ativa', i === k)); botoes.forEach((b, i) => b.setAttribute('aria-pressed', i === k));
+    if (!vira) { cargo.textContent = nome(k); return; }
+    girando?.cancel(); // o cartão gira de lado, troca o cargo quando está de perfil e volta de frente
+    girando = cartao.animate([{ transform: 'rotateY(0)' }, { transform: 'rotateY(90deg)' }], { duration: 150, easing: 'cubic-bezier(.77,0,.175,1)' });
+    girando.onfinish = () => { cargo.textContent = nome(atual); girando = cartao.animate([{ transform: 'rotateY(-90deg)' }, { transform: 'rotateY(0)' }], { duration: 420, easing: 'cubic-bezier(.23,1,.32,1)' }); };
+  }
+  // O nome da vaga sai do id e vai para o endereço: assim o link abre a página já na vaga certa
+  for (const v of vagas) { v.dataset.vaga = v.id; v.removeAttribute('id'); pilhaVagas.append(v); }
+  $('.dossie').append(escolhe, pilhaVagas); recrutar.classList.add('escolheu');
+  const pelaVaga = () => { const k = vagas.findIndex((v) => '#' + v.dataset.vaga === location.hash); if (k < 0) return false; mostra(k, false); recrutar.scrollIntoView({ behavior: 'instant' }); rumo('#recrutadores'); return true; };
+  if (!pelaVaga()) mostra(0, false);
+  addEventListener('hashchange', pelaVaga); inclina(recrutar, cracha, 9, 6);
+}
 
 /* ---------- Serviços: cada tecla mostra o que eu faço ---------- */
 const fichas = $$('.fichas li'), teclado = $('.teclado');
@@ -141,7 +163,7 @@ function rolou() { // sem mouse, é a rolagem que espalha as prévias
 
 /* ---------- O que é 3D só é desenhado perto da tela ---------- */
 const vigia = new IntersectionObserver((l) => { for (const e of l) e.target.classList.toggle('longe', !e.isIntersecting); }, { rootMargin: '25% 0px' });
-for (const e of [teclado, trilho, $('.papel')]) vigia.observe(e);
+for (const e of [teclado, trilho, $('.papel'), $('.pendura')]) vigia.observe(e);
 
 /* ---------- Um só ouvinte de rolagem ---------- */
 let pedido = false;
